@@ -1,0 +1,53 @@
+name: manga-forge
+
+services:
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-7870}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      WORKER_URL: http://gpu-worker:8001
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-30}
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  gpu-worker:
+    build: ./worker
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      HF_HOME: /models/huggingface
+      TORCH_HOME: /models/torch
+      HF_TOKEN: ${HF_TOKEN:-}
+      SD_MODEL_ID: ${SD_MODEL_ID:-stabilityai/stable-diffusion-2-1-base}
+      SEINEN_BASE_MODEL_ID: ${SEINEN_BASE_MODEL_ID:-Lykon/dreamshaper-8}
+      SEINEN_CONTROLNET_ID: ${SEINEN_CONTROLNET_ID:-lllyasviel/control_v11p_sd15s2_lineart_anime}
+    volumes:
+      - ./data:/data
+      - ./models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 15s
+      timeout: 8s
+      retries: 20
